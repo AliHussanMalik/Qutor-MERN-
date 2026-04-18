@@ -1,0 +1,2 @@
+# Python dependencies (if any)
+# Add Python packages here if needed for additional features
