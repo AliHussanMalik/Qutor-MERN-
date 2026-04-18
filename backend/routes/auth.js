@@ -2,6 +2,9 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
+const auth = require('../middleware/auth');
+const adminAuth = require('../middleware/adminAuth');
+const roleAuth = require('../middleware/roleAuth');
 
 const router = express.Router();
 
@@ -170,23 +173,158 @@ router.post('/register', async (req, res) => {
 
 /**
  * @swagger
- * /api/auth/users:
+ * /api/auth/profile:
  *   get:
- *     summary: Get all users (for testing)
+ *     summary: Get current user profile (authenticated)
  *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User profile
+ *       401:
+ *         description: Unauthorized
+ */
+router.get('/profile', auth, async (req, res) => {
+  try {
+    const [users] = await db.promise().query('SELECT id, name, email, role, created_at FROM users WHERE id = ?', [req.user.id]);
+    
+    if (users.length === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    res.json(users[0]);
+  } catch (error) {
+    console.error('Error fetching profile:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/admin/all-users:
+ *   get:
+ *     summary: Get all users (Admin only)
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: List of all users
- *         content:
- *           application/json:
- *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/User'
- *       500:
- *         description: Server error
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
  */
-router.get('/users', async (req, res) => {
+router.get('/admin/all-users', adminAuth, async (req, res) => {
+  try {
+    console.log('Admin request for all users by:', req.user.id);
+    const [users] = await db.promise().query('SELECT id, name, email, role, created_at FROM users');
+    res.json({
+      total: users.length,
+      users: users
+    });
+  } catch (error) {
+    console.error('Error fetching all users:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/admin/users-by-role:
+ *   get:
+ *     summary: Get all users organized by role (Admin only)
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Users organized by role
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
+ */
+router.get('/admin/users-by-role', adminAuth, async (req, res) => {
+  try {
+    console.log('Admin request for users by role by:', req.user.id);
+    const [allUsers] = await db.promise().query('SELECT id, name, email, role FROM users');
+    const [students] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, s.id as role_id FROM users u LEFT JOIN students s ON u.id = s.user_id WHERE u.role = "student"');
+    const [teachers] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, t.id as role_id FROM users u LEFT JOIN teachers t ON u.id = t.user_id WHERE u.role = "teacher"');
+    const [guardians] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, g.id as role_id FROM users u LEFT JOIN guardians g ON u.id = g.user_id WHERE u.role = "guardian"');
+    const [admins] = await db.promise().query('SELECT id, name, email, role FROM users WHERE role = "admin"');
+    
+    res.json({
+      totalUsers: allUsers.length,
+      byRole: {
+        students: { count: students.length, data: students },
+        teachers: { count: teachers.length, data: teachers },
+        guardians: { count: guardians.length, data: guardians },
+        admins: { count: admins.length, data: admins }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching users by role:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/admin/user/{id}:
+ *   get:
+ *     summary: Get specific user details (Admin only)
+ *     tags: [Admin]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User details
+ *       404:
+ *         description: User not found
+ *       403:
+ *         description: Admin access required
+ */
+router.get('/admin/user/:id', adminAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [users] = await db.promise().query('SELECT id, name, email, role, created_at FROM users WHERE id = ?', [id]);
+    
+    if (users.length === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    res.json(users[0]);
+  } catch (error) {
+    console.error('Error fetching user:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/users:
+ *   get:
+ *     summary: Get all users (Admin only - for testing)
+ *     tags: [Testing]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of all users
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
+ */
+router.get('/users', adminAuth, async (req, res) => {
   try {
     const [users] = await db.promise().query('SELECT id, name, email, role FROM users');
     res.json(users);
@@ -200,8 +338,8 @@ router.get('/users', async (req, res) => {
  * @swagger
  * /api/auth/users/{role}:
  *   get:
- *     summary: Get users by role
- *     tags: [Auth]
+ *     summary: Get users by role (Admin only - for testing)
+ *     tags: [Testing]
  *     parameters:
  *       - in: path
  *         name: role
@@ -209,13 +347,17 @@ router.get('/users', async (req, res) => {
  *         schema:
  *           type: string
  *           enum: [admin, teacher, student, guardian]
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: List of users with specified role
- *       500:
- *         description: Server error
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
  */
-router.get('/users/:role', async (req, res) => {
+router.get('/users/:role', adminAuth, async (req, res) => {
   try {
     const { role } = req.params;
     const [users] = await db.promise().query('SELECT id, name, email, role FROM users WHERE role = ?', [role]);
@@ -230,23 +372,27 @@ router.get('/users/:role', async (req, res) => {
  * @swagger
  * /api/auth/user/{email}:
  *   get:
- *     summary: Get user by email (for testing)
- *     tags: [Auth]
+ *     summary: Get user by email (Admin only - for testing)
+ *     tags: [Testing]
  *     parameters:
  *       - in: path
  *         name: email
  *         required: true
  *         schema:
  *           type: string
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: User details
  *       404:
  *         description: User not found
- *       500:
- *         description: Server error
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
  */
-router.get('/user/:email', async (req, res) => {
+router.get('/user/:email', adminAuth, async (req, res) => {
   try {
     const { email } = req.params;
     const [users] = await db.promise().query('SELECT id, name, email, role, created_at FROM users WHERE email = ?', [email]);
@@ -266,15 +412,19 @@ router.get('/user/:email', async (req, res) => {
  * @swagger
  * /api/auth/test-data:
  *   get:
- *     summary: Get all test data including users and their roles
- *     tags: [Auth]
+ *     summary: Get all test data including users and their roles (Admin only)
+ *     tags: [Testing]
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Complete test data
- *       500:
- *         description: Server error
+ *       403:
+ *         description: Admin access required
+ *       401:
+ *         description: Unauthorized
  */
-router.get('/test-data', async (req, res) => {
+router.get('/test-data', adminAuth, async (req, res) => {
   try {
     const [allUsers] = await db.promise().query('SELECT id, name, email, role FROM users');
     const [students] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, s.id as student_id FROM users u LEFT JOIN students s ON u.id = s.user_id WHERE u.role = "student"');
