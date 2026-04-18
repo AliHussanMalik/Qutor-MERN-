@@ -9,6 +9,8 @@ function Signup() {
     password: '',
     role: 'student'
   });
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -17,18 +19,28 @@ function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
+    setSuccess('');
+    
     try {
-      await axios.post('http://localhost:5000/api/auth/register', formData);
-      alert('Registration successful! Please login.');
-      navigate('/login');
+      console.log('Attempting registration with:', { ...formData, password: '***' });
+      const response = await axios.post('http://localhost:5000/api/auth/register', formData);
+      console.log('Registration successful:', response.data);
+      setSuccess('Registration successful! Redirecting to login...');
+      setTimeout(() => {
+        navigate('/login');
+      }, 1500);
     } catch (error) {
-      alert('Registration failed');
+      console.error('Registration error:', error.response?.data || error.message);
+      setError(error.response?.data?.message || 'Registration failed');
     }
   };
 
   return (
     <div className="signup-container">
       <h2>Sign Up for Qutor</h2>
+      {error && <div className="error-message">{error}</div>}
+      {success && <div className="success-message">{success}</div>}
       <form onSubmit={handleSubmit}>
         <div>
           <label>Name:</label>
@@ -65,6 +77,7 @@ function Signup() {
           <select name="role" value={formData.role} onChange={handleChange}>
             <option value="student">Student</option>
             <option value="teacher">Teacher</option>
+            <option value="admin">Admin</option>
             <option value="guardian">Guardian</option>
           </select>
         </div>
