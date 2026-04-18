@@ -168,4 +168,140 @@ router.post('/register', async (req, res) => {
   }
 });
 
+/**
+ * @swagger
+ * /api/auth/users:
+ *   get:
+ *     summary: Get all users (for testing)
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: List of all users
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/User'
+ *       500:
+ *         description: Server error
+ */
+router.get('/users', async (req, res) => {
+  try {
+    const [users] = await db.promise().query('SELECT id, name, email, role FROM users');
+    res.json(users);
+  } catch (error) {
+    console.error('Error fetching users:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/users/{role}:
+ *   get:
+ *     summary: Get users by role
+ *     tags: [Auth]
+ *     parameters:
+ *       - in: path
+ *         name: role
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [admin, teacher, student, guardian]
+ *     responses:
+ *       200:
+ *         description: List of users with specified role
+ *       500:
+ *         description: Server error
+ */
+router.get('/users/:role', async (req, res) => {
+  try {
+    const { role } = req.params;
+    const [users] = await db.promise().query('SELECT id, name, email, role FROM users WHERE role = ?', [role]);
+    res.json(users);
+  } catch (error) {
+    console.error('Error fetching users by role:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/user/{email}:
+ *   get:
+ *     summary: Get user by email (for testing)
+ *     tags: [Auth]
+ *     parameters:
+ *       - in: path
+ *         name: email
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: User details
+ *       404:
+ *         description: User not found
+ *       500:
+ *         description: Server error
+ */
+router.get('/user/:email', async (req, res) => {
+  try {
+    const { email } = req.params;
+    const [users] = await db.promise().query('SELECT id, name, email, role, created_at FROM users WHERE email = ?', [email]);
+    
+    if (users.length === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    res.json(users[0]);
+  } catch (error) {
+    console.error('Error fetching user:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
+/**
+ * @swagger
+ * /api/auth/test-data:
+ *   get:
+ *     summary: Get all test data including users and their roles
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: Complete test data
+ *       500:
+ *         description: Server error
+ */
+router.get('/test-data', async (req, res) => {
+  try {
+    const [allUsers] = await db.promise().query('SELECT id, name, email, role FROM users');
+    const [students] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, s.id as student_id FROM users u LEFT JOIN students s ON u.id = s.user_id WHERE u.role = "student"');
+    const [teachers] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, t.id as teacher_id FROM users u LEFT JOIN teachers t ON u.id = t.user_id WHERE u.role = "teacher"');
+    const [guardians] = await db.promise().query('SELECT u.id, u.name, u.email, u.role, g.id as guardian_id FROM users u LEFT JOIN guardians g ON u.id = g.user_id WHERE u.role = "guardian"');
+    const [admins] = await db.promise().query('SELECT id, name, email, role FROM users WHERE role = "admin"');
+    
+    res.json({
+      totalUsers: allUsers.length,
+      allUsers,
+      byRole: {
+        students: students,
+        teachers: teachers,
+        guardians: guardians,
+        admins: admins
+      },
+      summary: {
+        totalStudents: students.length,
+        totalTeachers: teachers.length,
+        totalGuardians: guardians.length,
+        totalAdmins: admins.length
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching test data:', error);
+    res.status(500).json({ message: 'Server error: ' + error.message });
+  }
+});
+
 module.exports = router;

@@ -56,8 +56,31 @@ db.connect((err) => {
 
 // Routes
 app.get('/', (req, res) => {
-  res.json({ message: 'Qutor Backend API' });
+  res.json({ 
+    message: 'Qutor Backend API',
+    version: '1.0.0',
+    documentation: 'http://localhost:5000/api-docs',
+    testData: 'http://localhost:5000/api/auth/test-data',
+    endpoints: {
+      auth: '/api/auth',
+      students: '/api/students',
+      teachers: '/api/teachers',
+      admin: '/api/admin',
+      guardians: '/api/guardians'
+    }
+  });
 });
+
+/**
+ * @swagger
+ * /:
+ *   get:
+ *     summary: API Info and Status
+ *     tags: [General]
+ *     responses:
+ *       200:
+ *         description: API information
+ */
 
 // Auth routes
 app.use('/api/auth', require('./routes/auth'));
